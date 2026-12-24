@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>Order desk</title>
+<style>
+:root{--ink:#1c2430;--mute:#5b6678;--line:#d9dee7;--bg:#f6f7f9;--card:#fff;--acc:#1f5fbf;--ok:#1d7a4c;--bad:#b3372f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 60px}h1{font-size:24px;margin:8px 0}h2{font-size:18px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:12px 0}.top{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:baseline;justify-content:space-between}
+.grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;align-items:start}@media(max-width:760px){.grid{grid-template-columns:1fr}}
+button{font:inherit;padding:8px 14px;border:1px solid var(--acc);border-radius:8px;background:var(--acc);color:#fff;cursor:pointer}button.sec{background:#fff;color:var(--acc)}button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #9cc0f5}input[type=text],textarea{font:inherit;padding:8px;border:1px solid #aab2c0;border-radius:8px;width:100%}label{display:block;margin:6px 0 4px}
+.step{border-top:1px solid var(--line);padding:10px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}.step:first-of-type{border-top:0}
+.tag{font-size:14px;color:var(--mute)}.mono{font-family:ui-monospace,Menlo,monospace;background:#eef1f6;padding:2px 6px;border-radius:6px}.bad{color:var(--bad)}.ok{color:var(--ok)}
+dialog{border:1px solid var(--line);border-radius:12px;max-width:520px;width:92%;padding:20px}dialog::backdrop{background:rgba(20,28,40,.45)}.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+fieldset{border:0;margin:0;padding:10px 0 14px}legend{padding:0;font-weight:600}.opt{display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-weight:400}.opt input{margin-top:5px}.scale{display:flex;flex-wrap:wrap;gap:14px}
+#bar{margin:0;padding:8px 16px;background:#fdecea;text-align:center;color:var(--bad)}
+#wait{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 16px;border-radius:20px;font-size:14px}body.busy main,body.busy dialog{opacity:.6;pointer-events:none}
+</style></head><body><p id="bar" hidden><b>Test version.</b> Do not hire people with this page.</p><main id="app"></main><dialog id="dlg"></dialog><div id="wait" role="status" hidden>Saving</div>
+<script>
+"use strict";
+const DESK="https://script.google.com/macros/s/AKfycbyMs7qZQsz55NpyQnbvuQfUdVeLPQ0P596Neh35g3gHid6eHRYiHq_cnqhG81iRxi60iw/exec";
+const url=location.hostname==="127.0.0.1"?"/desk":DESK,$=id=>document.getElementById(id),app=$("app"),dlg=$("dlg"),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let code=sessionStorage.getItem("code")||"",V=null,busy=false,pasted=false,L=null,shown=0,active=0,seen=Date.now();
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+for(const e of["pointerdown","pointermove","keydown","scroll"])addEventListener(e,()=>{const t=Date.now();active+=Math.min(t-seen,60000);seen=t},{passive:true});
+async function ask(body){                                     // three tries, because the connection or the spreadsheet can be busy for a moment
+ for(let i=0;;i++){const c=new AbortController(),t=setTimeout(()=>c.abort(),45000);let r=null;
+  try{r=await(await fetch(url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body,credentials:"omit",signal:c.signal})).json()}catch(e){}clearTimeout(t);
+  if(r&&r.stale&&i)r.error=null;                               // the first try was saved after all, only its answer got lost
+  if(r&&!r.retry)return r;if(i===2)return r||{error:"No connection. Your last click is not saved yet. Please try again."};$("wait").textContent="Still trying to save";await sleep(1500*(i+1)+Math.random()*1500)}}
+async function call(what,more={}){if(busy)return;busy=true;document.body.classList.add("busy");$("wait").textContent=what?"Saving":"Opening";$("wait").hidden=false;const sent=active;
+ const r=await ask(JSON.stringify({code,do:what,rev:V?V.rev:0,active:Math.round(active/1000),looks:L?L.looks:[],...more}));
+ busy=false;document.body.classList.remove("busy");$("wait").hidden=true;
+ if(r.view){V=r.view;active-=sent;if(L){L.looks=[];keep()}$("bar").hidden=!V.bar;if(!r.keep){if(dlg.open)dlg.close();show()}}
+ if(r.error)tell(r.error,"bad");if(r.say)popup(`<h2>Answer from the desk office</h2><p>${esc(r.say)}</p><div class="row"><button data-close>Close</button></div>`);return r}
+function tell(t,c){const m=dlg.open?dlg.querySelector("#dm"):$("miss");if(m){m.className=c;m.textContent=t}else popup(`<p>${esc(t)}</p><div class="row"><button data-close>Close</button></div>`)}
+function popup(h){dlg.innerHTML=h;if(!dlg.open)dlg.showModal();const c=dlg.querySelector("[data-close]");if(c)c.onclick=()=>dlg.close()}
+function login(m){app.innerHTML=`<h1>Order desk</h1><form id="p" class="card"><label for="code">Your personal code</label><input type="text" id="code" autocomplete="off" spellcheck="false" maxlength="12"><p class="tag">You received the code with your invitation. Use the same code every day.</p><p id="miss" role="alert"></p><button>Open my desk</button></form>`;
+ $("p").onsubmit=async e=>{e.preventDefault();code=$("code").value;if(!code.trim()){tell("Please type your code.","bad");return}V=null;const r=await call(null);if(r&&r.view)sessionStorage.setItem("code",code);else code=""};$("code").focus();if(m)tell(m,"bad")}
+function show(){pasted=false;if(V.work){load();work();return}app.innerHTML=`<h1>${esc(V.page.title)}</h1><div class="card">${V.page.html}</div>`;scrollTo(0,0);
+ app.querySelectorAll("button[data-do]").forEach(b=>b.onclick=()=>call(b.dataset.do,b.dataset.d?JSON.parse(b.dataset.d):{}));app.querySelectorAll("textarea").forEach(t=>t.onpaste=()=>{pasted=true});
+ const f=app.querySelector("form[data-do]");if(f)f.onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));if(f.dataset.need.split(",").some(k=>!String(d[k]||"").trim())){tell("Please answer every question.","bad");return}call(f.dataset.do,{...d,pasted})}}
+// The entries of the open order stay in this browser until the order is sent.
+const key=()=>"desk "+code.toUpperCase().replace(/[^A-Z]/g,""),keep=()=>{try{localStorage.setItem(key(),JSON.stringify(L))}catch(e){}};
+function load(){const n=V.work.n;if(L&&L.n===n)return;let x=null;try{x=JSON.parse(localStorage.getItem(key()))}catch(e){}L=x&&x.n===n?x:{n,entries:{},ms:{},looks:[]};shown=Date.now()}
+function work(){const w=V.work,cur=w.tasks.find(t=>!(t.k in L.entries));let k=0,box;
+ if(!cur)box=`<p>Everything is done for this order.</p><button id="nx">Send the order</button>`;
+ else if(cur.message)box=`<p class="tag">${esc(cur.name)}</p><p>${esc(cur.message)}</p><p>What is it about?</p><div class="row">${w.kinds.map(([v,l])=>`<button class="sec" data-m="${v}">${l}</button>`).join("")}</div>`;
+ else box=`<p class="tag">${esc(cur.name)}</p><p>${esc(cur.parts[0]).replace(/\{\}/g,()=>`<span class="mono">${esc(cur.parts[++k])}</span>`)}</p><form id="f"><label for="a">Your entry</label><input type="text" id="a" autocomplete="off" maxlength="40"><div class="row"><button>Save</button></div></form>`;
+ app.innerHTML=`<div class="top"><h1>${esc(w.title)}</h1><div>Your bonus: <b>${esc(w.bonus)}</b></div></div>${w.last?`<p class="${w.last.ok?"ok":"bad"}">${esc(w.last.text)}</p>`:""}
+ ${w.notes.length?`<div class="card" style="margin:8px 0"><b>Notes on the last order</b>${w.notes.map(x=>`<div>${esc(x[0])}. ${esc(x[1])}</div>`).join("")}</div>`:""}<div class="grid"><section class="card"><h2>This order</h2>${box}</section><section class="card"><h2>Steps</h2>${w.steps.map(s=>`<div class="step"><div><div>${esc(s.name)}</div><div class="tag">${esc(s.tag)}</div></div>${s.on?`<div class="row" style="margin:0"><button class="sec" data-v="${s.id}">Where it goes</button>${s.checked?'<span class="tag">Checked today</span>':`<button class="sec" data-q="${s.id}">Question</button>`}</div>`:""}</div>`).join("")}</section></div>`;
+ const step=id=>w.steps.find(s=>s.id===id),enter=v=>{if(busy)return;L.entries[cur.k]=v;L.ms[cur.k]=Date.now()-shown;shown=Date.now();keep();work()};
+ if($("f")){$("a").focus({preventScroll:true});$("f").onsubmit=e=>{e.preventDefault();const v=$("a").value.trim();if(v)enter(v)}}
+ if($("nx")){$("nx").focus({preventScroll:true});$("nx").onclick=()=>call("send",{entries:L.entries,ms:L.ms})}
+ app.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>enter(b.dataset.m));
+ app.querySelectorAll("[data-v]").forEach(b=>b.onclick=()=>{const s=step(b.dataset.v);L.looks.push(s.id);keep();popup(`<h2>${esc(s.name)}</h2><p>${esc(s.info)}</p><div class="row"><button data-close>Close</button></div>`)});
+ app.querySelectorAll("[data-q]").forEach(b=>b.onclick=()=>{pasted=false;popup(`<h2>Question this step</h2><p>${esc(step(b.dataset.q).name)}</p><label for="n">Write to the desk office. Why does nobody need the result?</label><textarea id="n" rows="4" maxlength="2000"></textarea><p class="tag" id="k">At least ${w.min} characters</p><p id="dm" role="alert"></p><div class="row"><button id="y" class="sec" disabled>Send</button><button class="sec" data-close>Cancel</button></div>`);
+ $("n").onpaste=()=>{pasted=true};$("n").oninput=()=>{const l=$("n").value.trim().length;$("y").disabled=l<w.min;$("k").textContent=`${l} of ${w.min} characters`};$("y").onclick=()=>call("question",{step:b.dataset.q,note:$("n").value,pasted})})}
+if(innerWidth<700)app.innerHTML=`<h1>Please use a computer</h1><div class="card"><p>This job needs a keyboard and a larger window. Open the page on a laptop or desktop computer, or make the window wider and reload.</p></div>`;
+else if(code)call(null).then(r=>{if(!V)login(r&&r.error)});else login();
+</script></body></html>
